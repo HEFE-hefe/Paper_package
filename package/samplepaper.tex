@@ -1,0 +1,539 @@
+% This is samplepaper.tex, a sample chapter demonstrating the
+% LLNCS macro package for Springer Computer Science proceedings;
+% Version 2.21 of 2022/01/12
+%
+% !TEX program = xelatex
+\documentclass[runningheads]{llncs}
+%
+% \usepackage[UTF8]{ctex}
+\usepackage{float}     % 强行固定位置神器
+\usepackage{booktabs}  % 三线表渲染神器
+\usepackage{subcaption}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{enumitem}
+\usepackage{makecell} % 请确保在文档导言区加上这一行
+
+\usepackage[T1]{fontenc}
+\usepackage{color}                                                            
+\usepackage{hyperref} 
+% T1 fonts will be used to generate the final print and online PDFs,
+% so please use T1 fonts in your manuscript whenever possible.
+% Other font encondings may result in incorrect characters.
+%
+% Used for displaying a sample figure. If possible, figure files should
+% be included in EPS format.
+%
+% If you use the hyperref package, please uncomment the following two lines
+% to display URLs in blue roman font according to Springer's eBook style:
+\usepackage{color}
+\renewcommand\UrlFont{\color{blue}\rmfamily}
+\urlstyle{rm}
+%
+\usepackage{xurl} % 允许 URL 在任意位置换行，消除大空格
+
+% 调整图表与标题的间距
+\setlength{\abovecaptionskip}{6pt}    % caption 与图表上方的间距
+\setlength{\belowcaptionskip}{0pt}    % caption 与图表下方的间距
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}    % 浮动体之间的间距
+\setlength{\textfloatsep}{0pt plus 2pt minus 2pt} % 顶部/底部浮动体与正文的间距
+
+\begin{document}
+%
+\title{METER-DETR: A water meter reading identification algorithm based on improved RT-DETR under complex imaging conditions}
+%
+%\titlerunning{Abbreviated paper title}
+% If the paper title is too long for the running head, you can set
+% an abbreviated paper title here
+%
+\author{Ximing Li\inst{12}\orcidID{0000-0003-2031-7729} \and
+Xiao Du\inst{1},Yubin Guo\inst{1}\orcidID{0000-0002-3572-4768}}
+%
+\authorrunning{F. Author et al.}
+% First names are abbreviated in the running head.
+% If there are more than two authors, 'et al.' is used.
+%
+\institute{College of Mathematics and Informatics South China Agricultural University, 510642, 
+Guangzhou, China
+\and
+Key Laboratory of Smart Agricultural Technology in Tropical South China, Ministry of Agriculture and Rural Affairs, Guangzhou, 510642, China
+}
+%
+\maketitle              % typeset the header of the contribution
+%
+\begin{abstract}
+Accurate water meter reading is essential for equitable billing and efficient resource management\cite{cominola2015benefits}. However, real-world conditions like occlusion, extreme lighting, and water mist often degrade image quality, compromising the recognition accuracy of existing models. To address these issues, we propose a water meter reading recognition algorithm based on an improved RT-DETR. Our design incorporates the C2f\_IEL module into the backbone network to dynamically separate target features from environmental noise while reducing computational overhead. We also integrate the HiLo attention mechanism into the AIFI module to decouple high-frequency details from low-frequency backgrounds, improving high-level semantic interaction. Additionally, we introduce an Efficient Aggregation and Fusion Module (EAFM) that aligns multiple scales and reorganizes channels, preventing the loss of small character details during feature fusion. Experiments show that our approach outperforms the baseline RT-DETR, increasing $mAP_{50}$ from 95.3\% to 97.3\% and $mAP_{50-95}$ from 86.0\% to 88.6\%, validating its robustness under complex imaging conditions.
+
+\keywords{ Water Meter Recognition,Complex Scenarios,End-to-End Object Detection,Deep Learning}
+\end{abstract}
+%
+%
+%
+\section{Introduction}\label{sec:intro}
+
+Intelligent water resource management is a fundamental component of modern urban infrastructure \cite{cominola2015benefits}. Although smart meters with built-in sensors support real-time billing \cite{8038585,10196447}, traditional mechanical water meters still account for the majority due to the high cost of hardware replacement. As a result, traditional mechanical water meters typically rely on manual reading, which is not only inefficient but also fails to provide direct image evidence for verification during metering disputes. Therefore, the acquisition of water meter images through low-cost IoT cameras, coupled with the automated recognition of readings via computer vision, offers an economical and scalable approach to upgrading traditional meters.
+
+Computer vision algorithms for meter reading typically involve detecting the dial region and then recognizing the characters. Traditional methods primarily use color features, edge detection, and template matching \cite{XDDJ201818024} to locate the reading regions, followed by projection analysis or Support Vector Machines(SVM) \cite{6724185} for character segmentation and recognition.Finally,the recognized characters are concatenated in sequence to yield the total meter reading. Although these methods demonstrate effectiveness for images characterized by stable illumination and simple backgrounds, they lack robustness against complex Imaging conditions, such as reflections, water mist, and shadows. This limitation primarily arises from a heavy reliance on hand-crafted features and predefined rules.
+
+Deep learning-based object detection technologies have been widely applied to meter reading. Among early two-stage methods, Lei et al. \cite{9731316} proposed a Faster R-CNN-based approach for industrial meter recognition, while Azeem et al. \cite{ZUO202090} optimized Mask R-CNN for digit segmentation and recognition. These methods achieve high localization accuracy by classifying candidate regions and regressing bounding boxes. However, the complex proposal generation process introduces high inference latency, limiting their suitability for real-time water utility applications. 
+
+Subsequently, single-stage models, such as the SSD \cite{liu2016ssd} and YOLO \cite{yolov8_ultralytics} series, gained prominence. Tsai et al. \cite{tsai2019use} used the SSD framework to detect electric meter reading regions, and Shen et al. \cite{9638895} introduced a water meter recognition scheme replacing the YOLOv5 backbone with MobileNetV3. By directly predicting object positions and categories on feature maps, single-stage methods improve inference efficiency. Constrained by the local nature of convolutional receptive fields, however, these methods often struggle to model global context and extract fine-grained features for small targets like characters. To overcome these architectural bottlenecks, end-to-end Transformer-based object detectors, such as DETR \cite{DBLP:journals/corr/abs-2005-12872}, Deformable DETR \cite{zhu2020deformable}, and RT-DETR \cite{Zhao_2024_CVPR}, have shown significant advantages. These models use self-attention mechanisms to capture global dependencies and eliminate heuristic post-processing steps like non-maximum suppression. For instance, Wick et al. \cite{10.1007/978-3-030-86334-0_8} proposed a bidirectional Transformer architecture for handwritten text recognition, and Zhang et al. \cite{11138006} developed an RT-DETR-based method for automatic instrument reading. Nevertheless, when processing high-resolution images, Transformer architectures often face high computational complexity, substantial memory consumption, and slow convergence.
+
+To address these challenges, we propose METER-DETR, an end-to-end method for the detection of water meter readings based on an improved RT-DETR framework. This method is designed to maintain detection accuracy while simultaneously reducing the computational and memory overhead of the model. Experimental results demonstrate that the proposed approach achieves a favorable trade-off between detection accuracy and inference efficiency under degraded conditions, including the blurring of dials and abnormal illumination.
+The primary contributions of this work are summarized as follows:
+\begin{itemize}[label=$\bullet$]
+    \item We reconstruct the backbone network through the design of the C2f\_IEL feature decoupling module. This module utilizes a dual-branch architecture combined with an intensity enhancement layer to decouple features into environmental interference components and intrinsic target components within the semantic space. Furthermore, it applies a gating mechanism to achieve dynamic correction. This design significantly reduces the parameter count and feature redundancy, while simultaneously improving the capability of the backbone network to extract fine-grained edge features.
+    \item We introduce a HiLo attention mechanism during the feature encoding stage to independently model high- and low-frequency features by dividing channel ratios. The Hi-Fi branch extracts local edge details, and the Lo-Fi branch captures global layout information. This separation reduces the computational cost of self-attention and increases the model's robustness in recognizing tiny characters.
+    \item We design the Efficient Aggregation and Fusion Module (EAFM) to optimize the neck network. By utilizing lightweight channel reorganization and an adaptive spatial alignment strategy, EAFM resolves spatial misalignment and semantic conflicts during cross-scale fusion, effectively minimizing information loss.
+\end{itemize}
+\section{Related Work}\label{sec:related_work}
+\subsection{Traditional Methods for Reading Recognition}
+
+Pujiharsono et al. \cite{pujiharsono2017robust} effectively addressed the issues of uneven illumination and image tilt via local thresholding, morphological operations, and projection techniques, utilizing SVM for digit recognition. Chaki et al. \cite{chaki2019automation} developed an automated recognition model for water meter readings based on digital image processing. This model utilizes the Hough transform to correct image tilt, extracts the Region of Interest (ROI) containing digits via horizontal and vertical projections, and subsequently segments and matches the digits against template images using correlation coefficients.
+Gao et al. \cite{gao2013secondary} designed an algorithm for water meter recognition based on secondary template matching. By incorporating matching weights and prior knowledge regarding the continuity of upper and lower half-digits, this approach improves the recognition of half-digits during the rotation of the character wheel.
+However, traditional methods rely heavily on human prior knowledge and the extraction of hand-crafted features. When confronting complex environments that result in the degradation of image quality, strategies based on local pixel contrast or template matching are highly prone to failure.
+
+\subsection{Reading Recognition Based on Deep Learning Methods}
+
+With the continuous advancement of deep learning, methods for reading recognition primarily fall into two categories: two-stage methods that locate and crop the region of the digits prior to character recognition, and one-stage methods that formulate the recognition of digits directly as a task of object detection.
+
+%二阶段读数识别通常包括定位表盘区域以及字符识别两个独立步骤。早期研究如 Gao et al.\cite{10.1007/978-981-10-8530-7_9}利用 Adaboost 和聚合通道特征定位数字区域，并结合 BLSTM 网络进行端到端序列识别。随着卷积神经网络的普及，基于分割的方法逐渐成为主流。Chen et al.\cite{chen2022research}基于 U-Net 分割水表表盘，随后将其送入以 VGG16 为主干的网络进行数字识别；Fitriani et al.\cite{11303776}结合 R-CNN 定位数字区域，再利用传统 OCR 技术提取读数；Xiu et al.\cite{9854084}则设计了多分支 CNN 并行处理分类与回归任务，将分类分支用于清晰字符，回归分支用于字轮过渡态。Rong et al.\cite{fei2023improved}通过引入双 RSU 模块并优化联合损失函数，改进了 $U^2$-Net 模型，实现了对不同尺寸数字水表读数区的高精度分割。此外，Bao et al.\cite{}、Zhang et al.\cite{}等研究通过 DBNet 或关键点校正技术先定位表盘，再送入后续 YOLOv5s 网络进行特征识别。总体而言，二阶段方法在一定程度上抑制了背景噪声的干扰，但其多模型级联的复杂流程不仅增加了计算开销，也易引发误差累积。
+Two-stage methods for reading recognition typically comprise two independent steps: the localization of the dial region and the recognition of the characters.
+Early studies, such as the work by Gao et al. \cite{10.1007/978-981-10-8530-7_9}, utilized Adaboost and aggregated channel features to locate the regions of digits, combining them with a BLSTM network for the end-to-end recognition of sequences.
+Chen et al. \cite{chen2022research} segmented the dial of the water meter utilizing U-Net and subsequently fed the cropped area into a network featuring a VGG16 backbone for the recognition of digits. Fitriani et al. \cite{11303776} utilized R-CNN to locate the region of the digits and subsequently extracted the reading utilizing conventional techniques for OCR.
+Xiu et al. \cite{9854084} designed a multi-branch CNN to process classification and regression tasks in parallel, applying the classification branch to clear characters and the regression branch to the transitional states of the character wheel. Rong et al. \cite{fei2023improved} improved the $U^2$-Net model by introducing dual RSU modules and optimizing the joint loss function, achieving high-precision segmentation of the reading areas in digital water meters of various sizes. Furthermore, the study by Bao et al. \cite{BGZD202505012_EN} initially located the dial through DBNet for keypoint correction before feeding it into a subsequent YOLOv5s network for the recognition of features. Overall, two-stage methods suppress the interference of background noise to a certain extent.
+However, the complex workflow of model cascading not only increases computational overhead but also makes them susceptible to error accumulation.
+
+To reduce the procedural overhead of two-stage methods, recent research has reframed meter reading as a single-stage object detection task. Models from the YOLO family are frequently adopted for their inference efficiency. For instance, Martinelli et al. \cite{10020523} demonstrated the effectiveness of YOLOv5 for digital dial recognition, while Salomon et al. \cite{SALOMON2022112025} integrated YOLOv4 with AngReg to enable automated reading on mobile devices. Specialized architectures have also emerged: Zhuo et al. \cite{app132011493} proposed DAMP-YOLO, a lightweight network for electricity meters that incorporates a Deformable CSP Bottleneck (DCB), an Aggregated Ternary Attention (ATA) mechanism, and network pruning. Similarly, Wang et al. \cite{wang2024gms} built upon YOLOv8n by enhancing feature extraction through grouped multi-scale convolutions and integrating LSKA into the SPPF module. To specifically handle small digit targets and heavy background interference, Wei et al. \cite{XIE2025130606} introduced adaptive channel enhancement and an SER reconstruction module into YOLOv8. Despite these improvements, these CNN-based models remain constrained by the local receptive field of convolutional operations, which limits their ability to capture global contextual information.
+
+To further enhance the capabilities for localization and the suppression of noise in complex scenarios, several studies introduced attention mechanisms and refined the structures of networks. For instance, Lin et al. \cite{app13127146} integrated a spatial attention mechanism into Polygon-YOLOv5 to improve the localization of blurred digits. Zhang et al. \cite{zhang2025water} incorporated a character attention mechanism to reduce the interference from the background. Hai et al. \cite{JIA2025103038} proposed an improved method for detection based on YOLOv8n, which embedded a multi-scale attention mechanism within the backbone of the network and combined a bidirectional feature pyramid within the Concat module. Despite these advancements, supplementary modules relying on the backbones of CNNs remain constrained by the paradigm of local feature aggregation, leading to bottlenecks in representation when handling complex interference.
+
+In recent years, following the success of Transformer architectures in computer vision, models based on self-attention have attracted substantial interest. Zhang et al. \cite{Zhang_2024} utilized the Swin Transformer as the backbone of the network, which improved the accuracy of recognition for pointer meters against blurred and complex backgrounds. Zhao et al. \cite{JGDJ202602023} constructed a novel backbone designated as CACNet and a module for feature fusion designated as EMAFPN within RT-DETR, improving both the accuracy of recognition and the speed of inference for pointer meters in complex environments. In the context of the extraction of sequential features, the stacked encoder-decoder architecture based on BiLSTM proposed by Litman et al. provides an important reference for the modeling of contextual sequence features.
+% 阐述复杂场景下水表识别的痛点，现有方法的局限性，以及引出改进 RT-DETR 的动机。
+
+% 重构主干网络并提出 C2f-IEL 特征解耦模块。该模块通过双分支解耦架构与强度增强层（IEL），将特征映射分离为环境分量与目标本质分量。配合门控截断机制动态修正微扰，在降低冗余的同时，显著提升了骨干网络对细粒度特征的表达精度。
+
+% 引入 HiLo 注意力机制以实现高低频特征的精细分离。该机制通过通道维度的精细划分，实现高低频特征的深度解耦：Hi-Fi 分支提取局部边缘细节，Lo-Fi 分支低成本聚合全局布局。此举在大幅降低自注意力复杂度的同时，增强了模型对微小字符的抗干扰能力。
+
+% 设计 EMCA 高效融合结构以优化多尺度特征重组：针对跨尺度融合中的空间错位与语义冲突，在 Neck 部分提出 EMCA 高效融合结构。通过轻量化通道重组与自适应空间对齐策略，有效抑制了梯度流失，实现了深浅层特征的精准重组，显著提升了模型对污损及多尺度字符的定位精度。
+
+% （1）重构主干网络并提出 C2f-IEL 特征解耦模块。针对传统 ResNet18 主干网络在复杂环境中存在计算冗余，且易受环境噪声干扰导致细粒度特征流失的问题，本文设计了 C2f-IEL 模块以重构特征提取骨干。该模块引入强度增强层（IEL），在语义空间中构建了针对复杂退化因素的特征解耦机制。具体而言，其通过双分支结构将图像特征分离为环境干扰分量与目标本质分量，在大幅降低原有密集卷积计算冗余的同时，利用门控截断机制动态修正特征微扰，从而显著增强网络对图像区域关键特征的提取与表达能力。
+
+% （2）引入 HiLo 注意力机制以实现高低频特征的精细分离。为缓解复杂背景对微小字符特征的掩蔽效应，本文在编码器（Encoder）阶段引入 HiLo 注意力机制。与传统多头自注意力的全局无差别计算不同，该机制沿通道维度对特征进行精细划分，有效实现了高频细节与低频环境特征的解耦。其中，高频分支（Hi-Fi）专注于捕捉局部细粒度的字符轮廓与边缘细节；低频分支（Lo-Fi）则以较低的运算成本聚合表盘的整体空间布局与全局背景信息。此项改进在显著降低自注意力计算复杂度的同时，大幅提升了模型在复杂背景下的抗干扰性能。
+
+% （3）设计 EMCA 高效融合结构以优化多尺度特征重组。在混合编码器（Neck）阶段，针对水表字符尺度多变导致传统跨尺度跨空间特征融合（CCFF）易引发浅层位置信息与深层语义信息空间错位的问题，本文提出 EMCA 高效融合结构。该结构引入轻量化的通道重组与自适应空间对齐策略，有效抑制了深浅层特征跨尺度传递时的语义冲突与梯度流失，进而提升了多尺度特征的融合效率，并显著增强了模型对微小及污损字符的精确定位能力。
+% 描述长一点 内容多 达到 特征分离等 主干网络 
+
+
+\section{Methodology}\label{sec:methodology}
+
+\subsection{METER-DETR Architecture}
+\label{subsec:overall_arch}
+% Core innovation section, focusing on the improvement process.
+\begin{figure}
+\centering
+% width=0.9\textwidth makes the image width occupy 90% of the single-column page width for optimal visual comfort.
+\includegraphics[width=\textwidth]{rtdetr_new.png}
+\caption{Overall architecture of METER-DETR.}
+\label{fig:water_detr_arch}
+\end{figure}
+We propose METER-DETR, an improved framework based on RT-DETR. As illustrated in Figure~\ref{fig:water_detr_arch}, we introduce the C2f\_IEL structure to replace the basic blocks within the backbone network. This modification augments the capability of the network to extract digit textures and edges, thereby improving recognition accuracy in complex scenes. We also incorporate the HiLo attention mechanism into the AIFI module. To reconstruct the multi-scale feature fusion neck, we design an Efficient Aggregation Fusion Module (EAFM). By integrating Soft Nearest Interpolation (SNI) with RepNCSPELAN4 and GSConvE, the EAFM effectively mitigates the spatial misalignment between deep and shallow features, while simultaneously improving the efficiency and accuracy of multi-scale feature reorganization.
+
+\subsection{C2f\_IEL}\label{subsec:c2fiel}
+
+In complex scenarios characterized by strong reflections, water mist, and surface stains, fine-grained semantic details and edge contours are frequently lost during multi-layer feature extraction and spatial transformation. This degradation significantly hinders the effective fusion of the features of water meter characters. Although the ResNet18 backbone within RT-DETR provides fundamental capabilities for feature extraction, standard convolutions introduce considerable computational overhead, and multi-layer forward propagation frequently results in gradient redundancy. 
+
+To address these limitations, the C2f\_IEL module is designed, as illustrated in Figure \ref{fig:modules_arch}(a). This module incorporates an Intensity Enhancement Layer (IEL) \cite{yan2025hvi} to suppress environmental noise through dynamic decoupling and selective recombination within a high-dimensional semantic space. The architecture of the IEL module is explicitly inspired by the Retinex prior from physical optics, which avoids treating image degradation as a single global error. Based on this theory, a clear intensity feature $I$, extracted under ideal conditions, can be represented as the element-wise product of an illumination component $L$ (ambient light) and a reflectance component $R$ (intrinsic properties of the target):
+\begin{equation}
+\label{eq:retinex_ideal} I = L \odot R.
+\end{equation}
+
+We assume the observed degraded feature $\hat{I}$ combines the disturbed ambient light field and the target's intrinsic reflectance. Accounting for real-world illumination perturbations $\Delta L$ and intrinsic reflectance noise $\Delta R$, the observed feature expands to:
+\begin{equation}
+\label{eq:retinex_noise} \hat{I} = I + \Delta I = (L + \Delta L) \odot (R + \Delta R).
+\end{equation}
+The module implicitly decouples the feature map in the semantic space into environmental interference and intrinsic target components. It then uses a gating mechanism to dynamically suppress $\Delta L$ and $\Delta R$, resulting in robust feature enhancement. As Figure~\ref{fig:modules_arch}(b) illustrates, the C2f\_IEL structure employs a dual-branch decoupling architecture and a $\tanh$ gating mechanism, where $\odot$ denotes the Hadamard product. This design amplifies the response of key character and pointer features while suppressing interference like reflections and occlusions.
+
+
+\begin{figure}[htbp]
+\centering\includegraphics[width=0.7\textwidth]{C2F_IEL_final.png}
+\caption{(a) Macro-topology of the C2f\_IEL module. (b) Forward propagation details within IEL, highlighting the dual-branch DWConv, $\tanh$ gating, and Hadamard product feature recombination.}
+\label{fig:modules_arch}
+\end{figure}
+
+Specifically, the dual-branch structure establishes a decoupled fitting mechanism within the semantic space. During the forward propagation of the IEL, given an input feature $X \in \mathbb{R}^{C \times H \times W}$, a $1 \times 1$ convolution first projects the channel dimension to $2C_{hidden}$. Subsequently, a depthwise separable convolution performs local spatial feature aggregation. The features are then evenly split along the channel dimension into two parallel sub-branches, $X_1$ and $X_2$, using a chunk operation. This feature splitting conceptually mirrors the physical decomposition process, providing a structural assumption that encourages $X_1$ and $X_2$ to independently capture complementary aspects of the 
+degradation (e.g., illumination variations versus structural occlusions).
+\begin{equation}
+\label{eq:split} X_1, X_2 = \text{Split}(\text{DWConv}{3 \times 3}(W{\text{in}} * X)).
+\end{equation}
+
+% Within the decoupled dual-branch structure, the network independently performs perturbation correction for different degradation factors.Specifically, bra-nch $X_1$ focuses on fitting external illumination changes to mitigate the partial loss of features caused by lighting. Branch $X_2$ anchors to the intrinsic structural features of the target to suppress equivalent reflectance perturbations caused by spatial occlusions. After the features are processed through independent depthwise separable convolutions ($\text{DWConv}_1$ and $\text{DWConv}_2$), the network completes the non-linear mapping using a $\tanh$ activation function combined with residual connections. By leveraging the $(-1, 1)$ range of the $\tanh$ function, this structure establishes a soft gating truncation mechanism. For abnormally high activation values induced by extreme environments, the $\tanh$ function produces a saturation effect to ensure smooth suppression. The correction process of the enhancement branches is defined in Equation~\ref{eq:branch}:
+
+Within the dual-branch structure, perturbation corrections are processed independently. Subsequent to feature processing via independent depthwise separable convolutions ($\text{DWConv}_1$ and $\text{DWConv}_2$), a bounded non-linear modulation is applied. Crucially, instead of utilizing a traditional multiplicative gate, a $\tanh$ activation function is employed in conjunction with a residual addition, as formulated in Equation \ref{eq:branch}:
+
+\begin{equation}
+\label{eq:branch}
+\begin{aligned}
+\tilde{X}_1 &= X_1 + \tanh(\text{DWConv}_1(X_1)), \\
+\tilde{X}_2 &= X_2 + \tanh(\text{DWConv}_2(X_2)).
+\end{aligned}
+\end{equation}
+
+By leveraging the $(-1, 1)$ range of the $\tanh$ function, this architectural design functions as a bounded residual perturbation. It applies dynamic, magnitude-restricted adjustments to the original features, thereby effectively suppressing abnormally high activation values induced by extreme environmental conditions while mitigating the risk of gradient explosion.
+
+% Finally, the enhanced output features $\tilde{X}_1$ and $\tilde{X}_2$ achieve adaptive feature calibration and aggregation through element-wise multiplication. This operation performs cross-branch information validation without introducing additional parameters. High-response character and pointer features co-activated by both branches are retained only when the ambient illumination is corrected and physical interference is removed, thereby effectively filtering single-source redundant noise. The aggregated features undergo another $1 \times 1$ convolution to adjust the channel dimension, yielding the final output $X_{out}$, as shown in Equation~\ref{eq:out}:
+Finally, the enhanced output features $\tilde{X}_1$ and $\tilde{X}_2$ are aggregated through element-wise multiplication. This Hadamard product ($\odot$) structurally aligns with the Retinex recombination formula ($I = L \odot R$). Computationally, it functions as a bilinear feature interaction (双线性特征交互), where the two complementary sub-spaces cross-modulate each other. Features are amplified when both branches exhibit consensus, effectively filtering out single-source redundant noise. The aggregated features then undergo a final $1 \times 1$ convolution to yield $X_{out}$, as shown in Equation \ref{eq:out}:
+\begin{equation}
+    \label{eq:out} X_{out} = W_{out} * (\tilde{X}_1 \odot \tilde{X}_2).
+\end{equation}
+
+By embedding the IEL into the C2f structure, the module effectively eliminates feature entanglement through a physical-level feature processing mechanism involving decoupling, correction, and recombination, while strictly controlling computational overhead. This integration enhances the purity and accuracy of the feature representation, providing higher-quality feature inputs for subsequent detection and recognition tasks.
+
+\subsection{Intra-scale Feature Interaction Optimization via HiLo Attention}\label{subsec:aifi_hilo}
+
+In complex water meter images, high-frequency components typically correspond to fine-grained character edges and contours, whereas low-frequency components represent global structural information such as the overall layout of the dial. Standard multi-head self-attention employs a uniform global interaction for all tokens, which struggles to establish differentiated modeling for information at various granularities. To enhance the global dependency modeling of high-level features, this paper incorporates the HiLo attention mechanism \cite{pan2022fast} into the AIFI module to replace traditional self-attention for intra-scale feature interaction. HiLo partitions the attention heads into a local interaction branch (Hi-Fi) and a global interaction branch (Lo-Fi) according to a specified channel ratio $\alpha$. Specifically, the Hi-Fi branch computes self-attention within local windows to maintain structural continuity and detail discriminability within target regions. Simultaneously, the Lo-Fi branch obtains compact representations of low-frequency keys and values through average pooling, thereby establishing long-range dependencies across regions at a lower computational cost. The internal architecture of HiLo is illustrated in Figure~\ref{fig:placeholder}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{HiLo.png}
+\caption{Internal structure of the HiLo attention mechanism.}
+\label{fig:placeholder}
+\end{figure}
+
+Let the input feature be $X \in \mathbb{R}^{N \times D}$, where $N$ and $D$ denote the number of tokens and the channel dimension, respectively. The queries, keys, and values are first obtained through linear mapping and subsequently split into high-frequency and low-frequency parts along the channel dimension as follows:
+\begin{equation}
+    \begin{split}
+        Q_h, Q_l &= \text{Split}(XW_Q, \alpha), \\
+        K_h, K_l &= \text{Split}(XW_K, \alpha), \\
+        V_h, V_l &= \text{Split}(XW_V, \alpha).
+    \end{split}
+    \label{eq:split_hilo}
+\end{equation}
+The Hi-Fi branch performs self-attention computation within local windows to capture high-frequency details accurately:
+\begin{equation}
+\text{Hi-Fi}(X) = \text{Softmax}\left(\frac{Q_h K_h^{\top}}{\sqrt{d_h}}\right)V_h.
+\label{eq:hifi}
+\end{equation}
+
+For low-frequency features, the Lo-Fi branch first utilizes average pooling (AvgPool) to downsample the keys and values to compress the spatial resolution:
+\begin{equation}
+K_p = \text{AvgPool}(K_l), \quad V_p = \text{AvgPool}(V_l).
+\label{eq:avgpool}
+\end{equation}
+
+Subsequently, global attention is established using the pooled low-frequency keys and values:
+\begin{equation}
+\text{Lo-Fi}(X) = \text{Softmax}\left(\frac{Q_l K_p^{\top}}{\sqrt{d_l}}\right)V_p.
+\label{eq:lofi}
+\end{equation}
+
+Finally, the outputs of the two branches are concatenated along the channel dimension to complete the reorganization of high-frequency and low-frequency features:
+\begin{equation}
+\text{HiLo}(X) = \text{Concat}(\text{Hi-Fi}(X), \text{Lo-Fi}(X)).
+\label{eq:hilo_concat}
+\end{equation}
+
+The introduction of HiLo into AIFI effectively suppresses the interference of complex environmental backgrounds on core character features. This approach enhances semantic fusion and representation robustness during the encoding stage for high-level features while simultaneously reducing the computational complexity of multi-scale feature extraction.
+
+\subsection{Efficient Aggregation Fusion Module}\label{subsec:other_mods}
+In water meter reading recognition tasks, images often contain extensive interference noise due to complex imaging environments such as dial smudges, uneven illumination, and water mist occlusion. Water meter characters have a relatively small scale. After multi-layer downsampling by the backbone network, their shallow positional information and deep semantic information are prone to spatial misalignment and feature loss in conventional feature pyramids. As the feature dimension increases during the fusion stage, dense convolutional operations introduce significant computational overhead. To address these issues, this paper designs an Efficient Aggregation Fusion Module (EAFM) to improve the feature fusion mechanism of the network from three dimensions: feature alignment, gradient flow optimization, and lightweight channel reorganization.
+
+During the top-down feature upsampling process, traditional upsampling methods relying on bilinear interpolation or point-to-point concatenation easily destroy high-frequency details, such as character contours and edges, within shallow features. To address this, the proposed method introduces a SNI \cite{li2024rethinking} strategy to replace the conventional upsampling mechanism. SNI constrains the fusion intensity of high-level semantic features by incorporating a geometric scaling prior based on the spatial resolution ratio. The forward computation process is formulated as follows:
+\begin{equation}
+F_{up}=\alpha\cdot\Phi_{nearest}(F_{high})\label{eq:sni_fup}
+\end{equation}
+\begin{equation}
+\alpha=\frac{H_{high}\times W_{high}}{H_{low}\times W_{low}}\label{eq:sni_alpha}
+\end{equation}
+
+In Equation~\ref{eq:sni_fup}, $F_{high}$ and $F_{low}$ denote the input high-level feature map and the low-level feature map to be fused, respectively. The term $\Phi_{nearest}$ represents the nearest neighbor interpolation operator with a magnification factor of 2, while $H$ and $W$ correspond to the height and width of the feature maps. This resolution-based scaling mechanism introduces deep global context to suppress background noise while preventing the over-coverage of crucial low-level textures by high-level features. This approach achieves spatial feature alignment at a low computational cost.
+
+After completing the concatenation of cross-scale features, this paper employs RepNCSPELAN4 \cite{wang2024yolov9} as a multi-scale feature aggregation unit to alleviate the gradient vanishing problem of tiny character features in deep networks, as illustrated in Figure~\ref{fig:repncspelan4}.
+
+\begin{figure}
+\centering
+\includegraphics[width=0.7\linewidth]{Repncspelan4.png}
+\caption{Structure of RepNCSPELAN4.}
+\label{fig:repncspelan4}
+\end{figure}
+
+To achieve efficient cross-scale feature aggregation, we replace the standard heavy fusion blocks with RepNCSPELAN4. Its forward structure establishes dense residual paths via multiple parallel skip connections. This effectively shortens the longest gradient path, mitigating gradient decay and significantly enhancing the representation of tiny, incomplete digits. Furthermore, through structural re-parameterization during inference, its multi-branch training topology is equivalently converted into a single standard convolution. This substitution achieves inference acceleration and reduces the overall parameter count without sacrificing detection accuracy.
+
+In the dimensionality reduction and interaction stages of deep features, directly applying standard large-kernel convolutions imposes a substantial parameter burden. To resolve this, EAFM integrates a lightweight convolution module, GSConvE \cite{li2024rethinking}. Drawing inspiration from efficient network topologies, this module adopts a divide-and-conquer strategy, evenly splitting the high-dimensional input feature $X_{in}$ along the channel dimension and assigning different feature aggregation operations:
+\begin{align}
+Y_1 &= \Phi_{\mathrm{Conv}1\times1}(X_{split1}) \label{eq:gsconve_y1} \\
+Y_2 &= \Phi_{\mathrm{DWConv}}(X_{split2}) \label{eq:gsconve_y2} \\
+Y_{out} &= \Psi_{\mathrm{Shuffle}}(\text{Concat}(Y_1,Y_2))
+\label{eq:gsconve_yout}
+\end{align}
+
+where $X_{split1}$ and $X_{split2}$ are the split feature subsets. The operator $\Phi_{\mathrm{Conv}1\times1}$ performs cross-channel linear projection, and $\Phi_{\mathrm{DWConv}}$ is a multi-branch depthwise separable convolution used to capture local spatial features. The term $\Psi_{\mathrm{Shuffle}}$ represents the channel shuffle operator. By separating convolution operations and reorganizing channels, GSConvE reduces computational complexity while achieving multi-scale feature fusion. This promotes information interaction among different feature channels and improves the localization and classification performance of the model in complex scenarios.
+
+\section{Experiments}\label{sec:experiments}
+\subsection{Datasets and Evaluation Metrics}\label{subsec:datasets}
+This paper constructs a private dataset comprising 8694 water meter images. The original images of this dataset are acquired by edge collection devices deployed at the water meters, covering various dial specifications and font styles. To enhance the generalization capability of the model, the dataset includes not only clear images under ideal imaging conditions but also systematically incorporates difficult samples disrupted by drastic illumination changes such as overexposure, underexposure, and reflection, dial aging including smudges and scratches, and physical occlusions like water mist and water drops, as illustrated in Figure~\ref{fig:dataset_example}. The experiment randomly divides this dataset into a training set (5830 images), a validation set (1442 images), and a test set (1422 images) with an approximate ratio of 6:2:2. All images are manually annotated using the X-AnyLabeling tool, where the bounding boxes and category labels of water meter digits are uniformly generated and stored in the COCO format.
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{Dataset_BIg.png}
+\caption{Examples of complex scenarios in the water meter dataset (including normal, blurred, low-light, and overexposed conditions).}
+\label{fig:dataset_example}
+\end{figure}
+
+Furthermore, during the label definition stage, considering the inherent progressive physical characteristics of gear transmission in traditional mechanical water meters, the character wheel often exhibits a half-character phenomenon when a carry occurs. This phenomenon simultaneously contains partial features of two adjacent digits. Applying the conventional integer classification standard from 0 to 9 easily causes feature confusion and classification ambiguity on such transitional samples. Consequently, this paper expands the target category system to 20 classes, specifically comprising 10 integer categories (0 to 9) and 10 decimal categories (0.5 to 9.5) that represent intermediate transitional states. Among them, the category 9.5 is exclusively utilized to denote the leap carry state where the character wheel flips from 9 back to 0. This approach effectively ensures a complete mapping of the label system to the actual operational states of mechanical water meters.
+
+\subsection{Experimental Setup}
+All experiments are conducted on a Linux operating system. The hardware platform is configured with an AMD Ryzen 9 7900X 12-Core Processor CPU and an NVIDIA GeForce RTX 4090D GPU with 24GB of memory. The adopted deep learning framework is PyTorch 2.0.1, utilizing Python 3.10.1 as the programming language within the VSCode development environment. To ensure fairness in the experiments, all comparative methods adopt a consistent initialization hyperparameter configuration. The specific parameter settings are detailed in Table~\ref{tab:hyperparameters}.
+
+\begin{table}[htbp]
+\centering
+\caption{Hyperparameter configurations for model initialization.}
+\label{tab:hyperparameters}
+\renewcommand{\arraystretch}{1.4}
+
+\begin{tabular*}{0.8\textwidth}{@{\hspace{3em}\extracolsep{\fill}} l c @{\hspace{3em}}}
+\toprule
+Parameter & Value \\
+\midrule
+Input image size & $640 \times 640$ \\
+Initial learning rate & 1e-3 \\
+Batch size & 8 \\
+Weight decay & 0.0001 \\
+Optimizer & Adam \\
+Total epochs & 150 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsection{Evaluation Metrics}\label{subsec:backbone}This study employs mainstream metrics, including precision ($P$), recall ($R$), and mean average precision (mAP), to comprehensively evaluate the detection performance of the model. These metrics are formulated as follows:
+\begin{equation}
+    P = \frac{\mathrm{TP}}{\mathrm{TP} + \mathrm{FP}}
+\end{equation}
+\begin{equation}
+    R = \frac{\mathrm{TP}}{\mathrm{TP} + \mathrm{FN}}
+\end{equation}
+\begin{equation}
+    \mathrm{AP} = \int_{0}^{1} P(r) \mathrm{d}r
+\end{equation}
+\begin{equation}
+    \mathrm{mAP} = \frac{1}{n} \sum_{i=1}^{n} \mathrm{AP}_i
+\end{equation}
+Specifically, TP denotes the number of water meter digits correctly predicted by the model, FN denotes the number of missed digits, and FP indicates the number of background regions falsely detected as digits. Precision $P$ is defined as the proportion of actual positive instances among all instances predicted as positive. Recall $R$ represents the proportion of true positive instances correctly identified by the model out of all actual positive instances.
+
+Average precision (AP) is numerically equivalent to the integral area under the precision-recall (P-R) curve, where $r \in [0, 1]$ represents the recall and $P(r)$ denotes the precision at the corresponding recall level. The mean average precision (mAP) is calculated by taking the arithmetic mean of the AP values across all categories.
+
+Furthermore, IoU serves as a core metric for measuring localization precision in object detection. It quantifies detection accuracy by calculating the overlap between the predicted bounding box and the ground truth bounding box. Within the evaluation framework, $\mathrm{mAP}_{50}$ refers to the mean average precision at an IoU threshold of 0.5, which primarily assesses the fundamental classification and rough localization capabilities of the model. Conversely, $\mathrm{mAP}_{50-95}$ represents the average of ten mAP values computed as the IoU threshold increases from 0.50 to 0.95 with a step size of 0.05. Consequently, $\mathrm{mAP}_{50-95}$ imposes stricter requirements on bounding box regression and more rigorously reflects the high-precision localization performance of the model.
+
+\subsection{Comparison with State-of-the-Art Methods}\label{subsec:sota}
+
+To comprehensively evaluate the effectiveness of the proposed METER-DETR model for water meter reading recognition, this study conducts comparative experiments with current mainstream object detection algorithms, including Faster R-CNN, YOLOv8, YOLOv9, YOLOv10\cite{wang2024yolov10}, YOLOv11 \cite{yolo11_ultralytics}, YOLOv12 \cite{tian2025yolo12}, YOLOv13 \cite{lei2025yolov13}, the RT-DETR \cite{liao2025rt,lv2024rt,wang2025rt} series, and DFINE \cite{peng2024dfine}. The detailed results are presented in Table~\ref{tab:mainstream}.
+\begin{table}[htbp]
+\centering
+\caption{Comparison of state-of-the-art detection models.}
+\label{tab:mainstream}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccc}
+\toprule
+Model & Params  & GFLOPs & Precision  & Recall  & $\text{mAP}_{50}$  & $\text{mAP}_{50-95}$  \\
+\midrule
+YOLOv8m       & 25.9 & 78.9 & 90.6 & 89.7 & 92.9 & 86.5 \\
+YOLOv9m       & 20.1 & 77.6 & 90.8 & 90.2 & 93.2 & 86.7 \\
+YOLOv10m      & 15.3 & 58.9 & 90.2 & 89.8 & 92.8 & 86.3 \\
+YOLOv11m      & 20.0 & 67.7 & 90.7 & 89.9 & 93.3 & 87.0 \\
+YOLOv12m      & 19.6 & 59.8 & 91.4 & 90.3 & 94.1 & 86.5 \\
+YOLOv13l      & 27.5 & 89.1 & 91.3 & 90.4 & 94.3 & 86.7 \\
+YOLOv26m \cite{sapkota2025yolo26} & 22.0 & 67.9 & 90.8 & 89.6 & 93.2 & 86.0 \\
+RT-DETR-R18   & 20.1 & 60.0 & 91.1 & 90.3 & 95.3 & 86.0 \\
+RT-DETRv2-R18 & 19.9 & 59.9 & 92.0 & 91.0 & 95.6 & 86.9 \\
+RT-DETRv3-R18 & 20.0 & 60.0 & 92.3 & 91.7 & 95.7 & 87.1 \\
+RT-DETRv4-M   & 19.4 & 54.6 & 92.7 & 91.6 & 95.9 & 87.4 \\
+DFINE-M       & 19.2 & 54.6 & 92.5 & 92.3 & 96.0 & 87.2 \\
+\midrule
+\textbf{METER-DETR} & \textbf{12.7} & \textbf{42.4} & \textbf{94.2} & \textbf{93.2} & \textbf{97.3} & \textbf{88.6} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As Table~\ref{tab:mainstream} shows, the METER-DETR model achieves significant improvements in multiple performance metrics over the compared models. Regarding $\text{mAP}_{50}$, METER-DETR outperforms YOLOv8m, YOLOv9m, YOLOv10m, YO-\allowbreak LOv11 m, YOLOv12m, YOLOv13l, and YOLOv26m by 4.4\%, 4.1\%, 4.5\%, 4.0\%, 3.2\%, 3.0\%, and 4.1\%, respectively. These enhancements indicate that METER-DETR extracts water meter reading features more accurately under complex image interference. Furthermore, METER-DETR operates with a parameter count of only 12.67 M and a computational load of 42.45 GFLOPs. This low resource consumption combined with high detection performance makes METER-DETR highly suitable for practical industrial applications with limited computational resources.Additionally, METER-DETR yields $\text{mAP}_{50}$ improvements of 1.8 DFINE-M, respectively. This verifies the effectiveness of the architectural optimizations and design choices proposed in this study. Relative to the original RT-DETR-R18 baseline, METER-DETR achieves increases of 2.0\% and 2.6\% in $\text{mAP}_{50}$ and $\text{mAP}_{50-95}$, respectively, demonstrating consistent performance stability across different IoU thresholds. Meanwhile, the precision and recall of the model increase by 3.1\% and 2.9\% over the baseline, objectively proving that the model attains a favorable balance between lightweight design and detection accuracy.
+
+\subsection{Ablation Experiments}\label{subsec:ablation}
+\begin{table}[htbp]
+\centering
+\caption{Detailed results of the ablation study on different module combinations.}
+\label{tab:ablation_study}
+\small
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{lccccccccc}
+\toprule
+Model & C2f\_IEL & HiLo & EAFM &  \makecell{Par-\\ams} & GFLOPs & \makecell{Preci-\\sion} & Recall & mAP$_{50}$ & mAP$_{50-95}$ \\
+\midrule
+RT-DETR &              &              &              & 20.1 & 60.0 & 91.1 & 90.3 & 95.3 & 86.0 \\
+RT-DETR & $\checkmark$ &              &              & 14.1 & 45.1 & 92.9 & 92.0 & 96.3 & 87.2 \\
+RT-DETR &              & $\checkmark$ &              & 20.0 & 59.8 & 91.5 & 90.7 & 95.7 & 86.3 \\
+RT-DETR &              &              & $\checkmark$ & 19.5 & 57.4 & 92.0 & 91.6 & 96.1 & 86.6 \\
+RT-DETR &              & $\checkmark$ & $\checkmark$ & 18.7 & 57.0 & 92.3 & 91.7 & 96.7 & 87.2 \\
+RT-DETR & $\checkmark$ &              & $\checkmark$ & 13.5 & 42.9 & 93.2 & 92.9 & 97.0 & 88.2 \\
+RT-DETR & $\checkmark$ & $\checkmark$ &              & 14.0 & 45.2 & 93.1 & 92.8 & 96.5 & 87.4 \\
+RT-DETR & $\checkmark$ & $\checkmark$ & $\checkmark$ & 12.7 & 42.4 & 94.2 & 93.6 & \textbf{97.3} & \textbf{88.6} \\
+\bottomrule
+\end{tabular}
+\end{table}
+To validate the effectiveness of the proposed enhancements, this study conducts an ablation study on three modules utilizing the original RT-DETR-R18 baseline model. All data parameters and environmental configurations remain strictly consistent across these experiments. The results of the ablation study are presented in Table~\ref{tab:ablation_study}, where a checkmark indicates the integration of the corresponding module.
+
+As illustrated in Figure~\ref{fig:mubiaokeshihua}, the baseline model suffers from missed, false, and duplicate detections under imaging environments with complex interference. In contrast, the proposed model accurately detects the bounding boxes of all characters. It demonstrates exceptional robustness and local detail capturing capability even in highly blurred and severely occluded images.
+
+To verify and explore the effectiveness of incorporating the HiLo attention mechanism into intra-scale feature interactions for enhancing water meter reading recognition, this study utilizes LayerCAM\cite{9462463} to generate and compare feature heatmaps before and after the introduction of this module. To comprehensively evaluate the robustness of the model under complex imaging conditions, the experiment selects three representative real-world scenarios for comparison: severe water mist, extreme illumination including underexposure and overexposure, and dial wear which includes the leap carry half-character condition. These scenarios further increase the complexity of the localization and classification tasks. An analysis of the heatmaps reveals that the effective separation of high-frequency and low-frequency features by the HiLo mechanism enables the model to significantly suppress background noise interference such as water mist and reflections. The detailed visual comparative evaluation is presented in Figure~\ref{fig:c2fielvi}.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.5\linewidth]{tuilikeshihua.png}
+\caption{(a)Original image. (b)Inference results of RT-DETR. (c)Inference results of our model.}
+\label{fig:mubiaokeshihua}
+\end{figure}
+
+\subsection{Ablation Study of EAFM}
+
+The comprehensive ablation study demonstrates that integrating the proposed EAFM components into the RT-DETR baseline yields a consistent improvement in detection capabilities alongside a steady reduction in computational complexity. Compared to the original baseline, the fully equipped network achieves an overall increase in mAP$_{50}$ from 95.3\% to 96.1\%, while simultaneously reducing the computational cost from 60.0 GFLOPs to 57.4 GFLOPs. Furthermore, the structural scale metric decreases from 20.1 to 19.5, indicating that the proposed modifications successfully optimize the network architecture, achieving higher accuracy without incurring any additional parameter or computational overhead.
+
+
+
+\subsection{Generalization Experiments}\label{subsec:digitial21000}
+To further evaluate the generalization capability of the proposed method across diverse data distributions, we conduct comparative experiments on the public dig21000 dataset \cite{XIE2025130606}. As shown in Table~\ref{tab:dig21000}, METER-DETR achieves a leading $\text{mAP}_{50}$ of 97.2\%, with a high precision of 97.3\% and a recall of 93.3\%. Notably, this competitive performance is achieved with a significantly lighter architecture (only 12.67M parameters and 42.4 GFLOPs) compared to mainstream models like YOLOv8m and the RT-DETR series. Although its $\text{mAP}_{50-95}$ (67.9\%) is marginally lower than that of the much heavier RT-DETRv4-M (68.2\%), METER-DETR offers a superior trade-off between accuracy and computational cost. The sustained high precision and recall on this unseen dataset indicate that the model can still effectively suppress background interference and capture challenging characters, proving its robust generalization.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Detailed ablation study of the proposed EAFM components.}
+    \label{tab:ablation_study_eafm}
+    \small
+    \setlength{\tabcolsep}{3.5pt}
+    \begin{tabular}{lcccccccc}
+        \toprule
+        Model & SNI & RepN & GSConvE & Params & GFLOPs & \makecell{Preci-\\sion} & Recall & mAP$_{50}$ \\
+        \midrule
+        RT-DETR& & & & 20.1 & 60.0 & 91.1 & 90.3 & 95.3 \\
+        RT-DETR & \checkmark & & & 20.1 & 59.7 & 91.5 & 90.4 & 95.8 \\
+        RT-DETR & \checkmark & \checkmark & & 19.8 & 58.1 & 91.6 & 91.0 & 95.9 \\
+        \textbf{RT-DETR} & \checkmark & \checkmark & \checkmark & \textbf{19.5} & \textbf{57.4} & \textbf{92.0} & \textbf{91.6} & \textbf{96.1} \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+\begin{table}[htbp]
+\centering
+\caption{Comparative experimental results on the dig21000 dataset.}
+
+\label{tab:dig21000}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccc}
+\toprule
+Model & Params & GFLOPs & \makecell{Preci-\\sion} & Recall & $\text{mAP}_{50}$  & $\text{mAP}_{50-95}$  \\
+\midrule
+YOLOv8m & 25.9 & 78.9 & 96.1 & 90.8 & 96.4 & 66.4 \\
+RT-DETR-R18 &  20.1 & 60.0 & 96.3 & 92.5 & 94.8 & 64.6 \\
+RT-DETRv2-R18 & 19.9 & 59.9 & 96.6 & 92.8 & 96.5 & 67.3 \\
+RT-DETRv3-R18 & 20.0 & 60.0 & 96.5 & 92.7 & 96.3 & 67.5 \\
+RT-DETRv4-M & 19.4 & 54.6 & 97.0 & 92.5 & 96.7 & \textbf{68.2} \\
+\midrule
+\textbf{METER-DETR} & \textbf{12.7} & \textbf{42.4} & \textbf{97.3} & \textbf{93.3} & \textbf{97.2} & 67.9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Conclusion}\label{sec:conclusion}
+This study presents METER-DETR, a lightweight end-to-end model designed for mechanical water meter reading recognition. By integrating the C2f\_IEL module into the backbone, the proposed architecture achieves efficient feature decoupling and reduces computational redundancy. The embedding of the HiLo attention mechanism within the AIFI module enables differentiated modeling of high-frequency and low-frequency features, thereby enhancing character contour representation. Furthermore, the designed EAFM module—utilizing the synergistic mechanism of SNI, RepNCSPELAN4, and GSConvE—ensures precise multi-scale feature alignment and lightweight reorganization while mitigating information loss for small-target characters. Experimental results demonstrate that METER-DETR achieves an optimal balance between detection accuracy and computational overhead. Future work will focus on further model compression to facilitate deployment on low-power embedded edge devices.
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.5\linewidth]{relitu_visual.png}
+    \caption{(a) Original image. (b) RT-DETR. (c) RT-DETR + HiLo.}
+    \label{fig:c2fielvi}
+\end{figure}
+        % RT-DETR+SNI+GSConvE & 18.5 & 52.4 & 92.9 & 92.0 & 96.3 & 87.2 \\
+
+% \begin{table}
+% \caption{Table captions should be placed above the
+% tables.}\label{tab1}
+% \begin{tabular}{|l|l|l|}
+% \hline
+% Heading level &  Example & Font size and style\\
+% \hline
+% Title (centered) &  {\Large\bfseries Lecture Notes} & 14 point, bold\\
+% 1st-level heading &  {\large\bfseries 1 Introduction} & 12 point, bold\\
+% 2nd-level heading & {\bfseries 2.1 Printing Area} & 10 point, bold\\
+% 3rd-level heading & {\bfseries Run-in Heading in Bold.} Text follows & 10 point, bold\\
+% 4th-level heading & {\itshape Lowest Level Heading.} Text follows & 10 point, italic\\
+% \hline
+% \end{tabular}
+% \end{table}
+
+
+% \noindent Displayed equations are centered and set on a separate
+% line.
+% \begin{equation}
+% x + y = z
+% \end{equation}
+% Please try to avoid rasterized images for line-art diagrams and
+% schemas. Whenever possible, use vector graphics instead (see
+% Fig.~\ref{fig1}).
+
+% \begin{figure}
+% \includegraphics[width=\textwidth]{fig1.eps}
+% \caption{A figure caption is always placed below the illustration.
+% Please note that short captions are centered, while long ones are
+% justified by the macro package automatically.} \label{fig1}
+% \end{figure}
+
+% \begin{theorem}
+% This is a sample theorem. The run-in heading is set in bold, while
+% the following text appears in italics. Definitions, lemmas,
+% propositions, and corollaries are styled the same way.
+% \end{theorem}
+% %
+% % the environments 'definition', 'lemma', 'proposition', 'corollary',
+% % 'remark', and 'example' are defined in the LLNCS documentclass as well.
+% %
+% \begin{proof}
+% Proofs, examples, and remarks have the initial word in italics,
+% while the following text appears in normal font.
+% \end{proof}
+% For citations of references, we prefer the use of square brackets
+% and consecutive numbers. Citations using labels or the author/year
+% convention are also acceptable. The following bibliography provides
+% a sample reference list with entries for journal
+% articles~\cite{ref_article1}, an LNCS chapter~\cite{ref_lncs1}, a
+% book~\cite{ref_book1}, proceedings without editors~\cite{ref_proc1},
+% and a homepage~\cite{ref_url1}. Multiple citations are grouped
+% \cite{ref_article1,ref_lncs1,ref_book1},
+% \cite{ref_article1,ref_book1,ref_proc1,ref_url1}.
+
+% \begin{credits}
+% \subsubsection{\ackname} A bold run-in heading in small font size at the end of the paper is
+% used for general acknowledgments, for example: This study was funded
+% by X (grant number Y).
+
+% \subsubsection{\discintname}
+% It is now necessary to declare any competing interests or to specifically
+% state that the authors have no competing interests. Please place the
+% statement with a bold run-in heading in small font size beneath the
+% (optional) acknowledgments\footnote{If EquinOCS, our proceedings submission
+% system, is used, then the disclaimer can be provided directly in the system.},
+% for example: The authors have no competing interests to declare that are
+% relevant to the content of this article. Or: Author A has received research
+% grants from Company W. Author B has received a speaker honorarium from
+% Company X and owns stock in Company Y. Author C is a member of committee Z.
+% \end{credits}
+%
+% ---- Bibliography ----
+%
+% BibTeX users should specify bibliography style 'splncs04'.
+% References will then be sorted and formatted in the correct style.
+%
+% \bibliographystyle{splncs04}
+% \bibliography{mybibliography}
+%
+\bibliographystyle{unsrt}
+\bibliography{cas-refs}  
+% \begin{thebibliography}{8}
+% \bibitem{ref_article1}
+% Author, F.: Article title. Journal \textbf{2}(5), 99--110 (2016)
+
+% \end{thebibliography}
+\end{document}
